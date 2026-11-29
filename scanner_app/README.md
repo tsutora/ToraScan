@@ -13,8 +13,14 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
 cd ..
 
 flutter pub get
-flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+tool/build_apk.sh --obfuscate --split-debug-info=build/symbols
 ```
+
+`tool/build_apk.sh` wraps `flutter build apk --release --split-per-abi`, then
+deletes the `app-<abi>-release.apk` copies Flutter writes for itself. What is
+left is `ToraScan-<version>-<abi>.apk`, with the version read from
+`pubspec.yaml` — see the `versionedApks` task in `android/app/build.gradle.kts`
+for how the names are made.
 
 `flutter_rust_bridge_codegen generate` (version 2.13) rewrites `lib/src/rust/` and
 `rust/scanner_core/src/frb_generated.rs`; run it after changing

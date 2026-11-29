@@ -59,19 +59,24 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
 # 2. the bridge bindings (only after changing rust/scanner_core/src/api)
 flutter_rust_bridge_codegen generate
 
-# 3. the app
+# 3. the app — the script names the outputs after the app and the version
 cd ..
 flutter pub get
-flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+tool/build_apk.sh --obfuscate --split-debug-info=build/symbols
 ```
 
 Outputs land in `build/app/outputs/flutter-apk/`:
 
 | APK | Size | Target |
 | --- | --- | --- |
-| `app-arm64-v8a-release.apk` | ~9.6 MB | most phones from 2016 onward |
-| `app-armeabi-v7a-release.apk` | ~9.3 MB | older 32-bit devices |
-| `app-x86_64-release.apk` | ~9.8 MB | emulators |
+| `ToraScan-<version>-arm64-v8a.apk` | ~9.6 MB | most phones from 2016 onward |
+| `ToraScan-<version>-armeabi-v7a.apk` | ~9.3 MB | older 32-bit devices |
+| `ToraScan-<version>-x86_64.apk` | ~9.8 MB | emulators |
+
+`<version>` is the one in `pubspec.yaml`, so a file on its way to a phone says
+what it is and which build it came from. `tool/build_apk.sh` runs the build and
+then removes Flutter's own `app-<abi>-release.apk` copies, which the tool needs
+mid-build but nobody should end up sharing.
 
 `jniLibs/` and `rust/target/` are build output and are not committed. Release builds are currently signed with the debug keystore: they install over earlier builds of the same app, but are not ready for Play Store upload.
 

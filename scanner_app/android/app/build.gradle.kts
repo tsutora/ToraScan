@@ -97,6 +97,11 @@ val versionedApks = tasks.register("versionedApks") {
         to.listFiles { file ->
             file.isFile && file.name.startsWith("ToraScan-") && file.extension == "apk"
         }?.forEach { it.delete() }
+        // Flutter's own `app-<abi>-<mode>.apk` copies are left alone here: the
+        // tool looks for exactly those names after Gradle finishes and fails the
+        // build if they are gone. tool/build_apk.sh removes them once the build
+        // is over, so the folder a release is shared from holds one name per
+        // file and the name says what it is.
         from.listFiles { file ->
             file.isFile && file.name.startsWith("ToraScan-") && file.extension == "apk"
         }?.forEach { apk ->
