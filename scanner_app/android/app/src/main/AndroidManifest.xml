@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- ToraScan keeps its library in a real folder on shared storage
          (/storage/emulated/0/ToraScan) so it can be opened from any file
          manager. That needs all-files access on Android 11+. -->
@@ -13,6 +14,12 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- camera_android_camerax declares RECORD_AUDIO so it can record video.
+         ToraScan only takes stills, so the permission is stripped from the
+         merged manifest: an app that never records audio should not ask to. -->
+    <uses-permission
+        android:name="android.permission.RECORD_AUDIO"
+        tools:node="remove" />
     <application
         android:label="ToraScan"
         android:name="${applicationName}"

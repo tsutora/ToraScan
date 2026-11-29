@@ -85,12 +85,17 @@ Tests: `flutter test` for the app, `cargo test` inside `scanner_app/rust` for th
 
 ## Permissions
 
+What the release APK actually requests (`aapt dump permissions`):
+
 | Permission | Purpose |
 | --- | --- |
 | `CAMERA` | taking the page photos |
-| `MANAGE_EXTERNAL_STORAGE` (API 30+) / `READ_EXTERNAL_STORAGE` + `WRITE_EXTERNAL_STORAGE` | writing the library into `/storage/emulated/0/ToraScan` |
-| `RECORD_AUDIO` | declared by the camera plugin; the app never records audio |
-| `ACCESS_NETWORK_STATE` | declared by a plugin; no data is sent |
+| `MANAGE_EXTERNAL_STORAGE` (API 30+) / `READ_EXTERNAL_STORAGE` + `WRITE_EXTERNAL_STORAGE` (API ≤ 28) | writing the library into `/storage/emulated/0/ToraScan` |
+| `ACCESS_NETWORK_STATE` | pulled in by `androidx.core`; it only reads whether a network exists, it grants no access to one |
+
+The camera plugin declares `RECORD_AUDIO` so it can record video. ToraScan only
+takes stills, so the build strips it (`tools:node="remove"` in the app manifest)
+— the APK does not ask for the microphone.
 
 The release manifest has **no `INTERNET` permission**.
 
