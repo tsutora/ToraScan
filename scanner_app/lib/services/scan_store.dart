@@ -1,8 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/crop_quad.dart';
 import '../models/scan_document.dart';
 import '../models/scan_folder.dart';
+import '../models/scan_preset.dart';
+import '../models/save_quality.dart';
+import 'enhance_service.dart';
 import 'library_paths.dart';
 import 'pdf_builder.dart';
 import 'storage_service.dart';
@@ -139,6 +143,54 @@ class ScanStore {
     await _write(docs);
   }
 
+  /// Rebuilds a scan's pages at [level] and writes the PDF again from them.
+  ///
+  /// The pages are re-rendered from the untouched captures rather than from the
+  /// working pages, so compressing twice cannot stack a second generation of
+  /// JPEG artefacts on top of the first: the file loses detail, never quality
+  /// the user already had. The chosen size is stored on the document, so a
+  /// later edit in the editor rebuilds the PDF at the same size instead of
+  /// silently blowing it back up.
+  Future<PdfCompression> compressPdf(
+    ScanDocument doc,
+    SaveQuality level, {
+    void Function(int page, int total)? onPage,
+  }) async {
+    final int before = await _fileSize(doc.pdfPath);
+
+    for (int i = 0; i < doc.pageCount; i++) {
+      onPage?.call(i + 1, doc.pageCount);
+      await EnhanceService.apply(
+        sourcePath: doc.originalPaths[i],
+        outputPath: doc.pagePaths[i],
+        preset: doc.pagePresets[i],
+        crop: doc.pageCrops[i],
+        maxEdge: level.maxEdge,
+        quality: level.jpegQuality,
+      );
+    }
+
+    doc.quality = level;
+    await PdfBuilder.build(pagePaths: doc.pagePaths, outputPath: doc.pdfPath);
+    doc.touch();
+    await update(doc);
+
+    return PdfCompression(
+      before: before,
+      after: await _fileSize(doc.pdfPath),
+      level: level,
+    );
+  }
+
+  Future<int> _fileSize(String path) async {
+    try {
+      final File file = File(path);
+      return await file.exists() ? await file.length() : 0;
+    } on FileSystemException {
+      return 0;
+    }
+  }
+
   /// Renames a scan and moves its PDF to the matching file name.
   Future<void> rename(ScanDocument doc, String title) async {
     doc.title = title;
@@ -244,6 +296,87 @@ class ScanStore {
     docs.insert(0, copy);
     await _write(docs);
     return copy;
+  }
+
+  /// Combines [docs] into one new scan, pages in the order they were given.
+  ///
+  /// Nothing is re-encoded: the page files are copied, so a merge cannot cost a
+  /// generation of quality, and each page keeps its own preset and crop. The
+  /// sources stay in the library unless [removeSources] says otherwise — a
+  /// merge is easy to undo that way, and the two scans it came from are still
+  /// there if the result is not what the user wanted.
+  Future<ScanDocument> merge(
+    List<ScanDocument> docs, {
+    required String title,
+    bool removeSources = false,
+    String? folderId,
+  }) async {
+    final List<ScanDocument> library = await load();
+    final String id = await _freshId();
+    final Directory session = await sessionDir(id);
+    final Directory originals = Directory(
+      '${session.path}$_sep${LibraryPaths.originals}',
+    );
+    final Directory pages = Directory(
+      '${session.path}$_sep${LibraryPaths.pages}',
+    );
+    await originals.create(recursive: true);
+    await pages.create(recursive: true);
+
+    final List<String> pagePaths = <String>[];
+    final List<String> originalPaths = <String>[];
+    final List<ScanPreset> presets = <ScanPreset>[];
+    final List<CropQuad> crops = <CropQuad>[];
+
+    for (final ScanDocument doc in docs) {
+      for (int i = 0; i < doc.pagePaths.length; i++) {
+        final String name =
+            'page_${(pagePaths.length + 1).toString().padLeft(2, '0')}.jpg';
+        pagePaths.add(
+          await _copyInto(doc.pagePaths[i], '${pages.path}$_sep$name'),
+        );
+        final String original = i < doc.originalPaths.length
+            ? doc.originalPaths[i]
+            : doc.pagePaths[i];
+        originalPaths.add(
+          await _copyInto(original, '${originals.path}$_sep$name'),
+        );
+        presets.add(
+          i < doc.pagePresets.length ? doc.pagePresets[i] : ScanPreset.auto,
+        );
+        crops.add(
+          i < doc.pageCrops.length ? doc.pageCrops[i] : CropQuad.full(),
+        );
+      }
+    }
+
+    final String pdfPath = await pdfPathFor(folderId: folderId, title: title);
+    await PdfBuilder.build(pagePaths: pagePaths, outputPath: pdfPath);
+
+    final ScanDocument merged = ScanDocument(
+      id: id,
+      title: title,
+      pagePaths: pagePaths,
+      originalPaths: originalPaths,
+      pagePresets: presets,
+      pageCrops: crops,
+      pdfPath: pdfPath,
+      // A fresh timestamp also puts the merge at the top of the library.
+      createdAt: DateTime.now(),
+      folderId: folderId,
+      // Pages keep whatever size they were saved at; the field records the
+      // first source's setting, which is what a later edit re-renders at.
+      quality: docs.isEmpty ? SaveQuality.original : docs.first.quality,
+    );
+    library.insert(0, merged);
+    await _write(library);
+
+    if (removeSources) {
+      for (final ScanDocument doc in docs) {
+        await remove(doc);
+      }
+    }
+    return merged;
   }
 
   /// A session id no other document is using.
@@ -605,4 +738,22 @@ class ScanStore {
     await file.copy(target);
     return target;
   }
+}
+
+/// What a compression did, so the caller can say how much was saved instead of
+/// claiming success and leaving the user to check.
+class PdfCompression {
+  const PdfCompression({
+    required this.before,
+    required this.after,
+    required this.level,
+  });
+
+  final int before;
+  final int after;
+  final SaveQuality level;
+
+  int get savedBytes => before - after;
+
+  bool get shrank => after < before;
 }

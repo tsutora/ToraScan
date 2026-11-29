@@ -46,6 +46,27 @@ class ImagePipeline {
     int maxEdge = maxDimension,
     int quality = jpegQuality,
   }) {
+    img.Image image = prepareForPreset(bytes, crop: crop, maxEdge: maxEdge);
+
+    // Rectify first: the crop defines which part of the page exists, and the
+    // enhancement then works on exactly that region. A quarter-turn is baked
+    // in here too, because the crop was drawn on the turned page.
+    if (crop != null && !crop.isFull) {
+      image = cropPerspective(image, crop);
+    }
+
+    return encodePage(applyToImage(image, preset), quality);
+  }
+
+  /// Everything [processPreset] does before the tonal pass: decode, bake the
+  /// orientation, cap the long side, and bake in a quarter turn. Split out so
+  /// the Rust core can take over the crop and the preset without this file
+  /// re-implementing the codec steps (ADR-004).
+  static img.Image prepareForPreset(
+    Uint8List bytes, {
+    CropQuad? crop,
+    int maxEdge = maxDimension,
+  }) {
     final img.Image? decoded = img.decodeImage(bytes);
     if (decoded == null) {
       throw const FormatException('Unsupported image data');
@@ -68,19 +89,15 @@ class ImagePipeline {
             );
     }
 
-    // Rectify first: the crop defines which part of the page exists, and the
-    // enhancement then works on exactly that region. A quarter-turn is baked
-    // in here too, because the crop was drawn on the turned page.
-    if (crop != null) {
-      if (crop.quarterTurns != 0) {
-        image = img.copyRotate(image, angle: crop.quarterTurns * 90);
-      }
-      if (!crop.isFull) {
-        image = cropPerspective(image, crop);
-      }
+    if (crop != null && crop.quarterTurns != 0) {
+      image = img.copyRotate(image, angle: crop.quarterTurns * 90);
     }
+    return image;
+  }
 
-    final img.Image result = switch (preset) {
+  /// The preset on its own, for a page that is already prepared.
+  static img.Image applyToImage(img.Image image, ScanPreset preset) {
+    return switch (preset) {
       ScanPreset.none => image,
       ScanPreset.auto => auto(image),
       ScanPreset.colour => colour(image),
@@ -88,9 +105,13 @@ class ImagePipeline {
       ScanPreset.grayscale => gray(image),
       ScanPreset.blackWhite => blackWhite(image),
     };
-
-    return img.encodeJpg(result, quality: quality);
   }
+
+  static Uint8List encodePage(img.Image image, int quality) =>
+      img.encodeJpg(image, quality: quality);
+
+  /// RGB8, tightly packed, which is the only shape the Rust core takes.
+  static img.Image asRgb8(img.Image src) => _toRgb8(src);
 
   // ---------------------------------------------------------------- presets
 
@@ -791,11 +812,7 @@ class ImagePipeline {
         saturationCount += weight;
       }
       if (saturationCount > 0) {
-        final int pale = _percentile(
-          saturationHistogram,
-          saturationCount,
-          10,
-        );
+        final int pale = _percentile(saturationHistogram, saturationCount, 10);
         // Among those pale cells, the brightest are the paper itself: a label
         // reflects more light than the printed grid around it, and it is the
         // label that has to come out white.
@@ -909,7 +926,9 @@ class ImagePipeline {
       topG ~/= topCount;
       topB ~/= topCount;
       final int hi = math.max(topR, math.max(topG, topB));
-      topSaturation = hi <= 0 ? 0 : (hi - math.min(topR, math.min(topG, topB))) / hi;
+      topSaturation = hi <= 0
+          ? 0
+          : (hi - math.min(topR, math.min(topG, topB))) / hi;
     }
     final bool colouredSubject = topSaturation > 0.25;
 
@@ -980,8 +999,14 @@ class ImagePipeline {
       }
 
       final double gR = (1 + (bgLuma / red - 1) * confidence).clamp(0.84, 1.24);
-      final double gG = (1 + (bgLuma / green - 1) * confidence).clamp(0.84, 1.24);
-      final double gB = (1 + (bgLuma / blue - 1) * confidence).clamp(0.84, 1.24);
+      final double gG = (1 + (bgLuma / green - 1) * confidence).clamp(
+        0.84,
+        1.24,
+      );
+      final double gB = (1 + (bgLuma / blue - 1) * confidence).clamp(
+        0.84,
+        1.24,
+      );
       // The page-wide cast replaces the per-cell one for a colour page, so the
       // tints that make up the page survive it.
       gainR[i] = ((keepChroma ? pageCastR : gR) * 256).round();
@@ -1043,10 +1068,14 @@ class ImagePipeline {
         final int luma = (red * 299 + green * 587 + blue * 114) ~/ 1000;
 
         out[dest] = ((luma * lf + (red - luma) * cf + 128) >> 8).clamp(0, 255);
-        out[dest + 1] =
-            ((luma * lf + (green - luma) * cf + 128) >> 8).clamp(0, 255);
-        out[dest + 2] =
-            ((luma * lf + (blue - luma) * cf + 128) >> 8).clamp(0, 255);
+        out[dest + 1] = ((luma * lf + (green - luma) * cf + 128) >> 8).clamp(
+          0,
+          255,
+        );
+        out[dest + 2] = ((luma * lf + (blue - luma) * cf + 128) >> 8).clamp(
+          0,
+          255,
+        );
       }
     }
 
@@ -1118,7 +1147,8 @@ class ImagePipeline {
     double gainR = 1;
     double gainG = 1;
     double gainB = 1;
-    final int sampled = ((w + sampleStep - 1) ~/ sampleStep) *
+    final int sampled =
+        ((w + sampleStep - 1) ~/ sampleStep) *
         ((h + sampleStep - 1) ~/ sampleStep);
     if (neutralCount * 8 >= sampled && neutralCount > 0) {
       final double meanR = sumR / neutralCount;
@@ -1177,7 +1207,9 @@ class ImagePipeline {
 
     // A blank page has no ink to anchor to; brightening it would only blow out
     // the paper, so it keeps the white balance alone.
-    final double white = paper >= 120 && paper <= 252 ? paper.toDouble() : whitePoint;
+    final double white = paper >= 120 && paper <= 252
+        ? paper.toDouble()
+        : whitePoint;
     final bool anchor = black <= white * 0.62;
     final double scale = anchor
         ? (255 / (white - black) * brightness).clamp(0.85, 2.6)
@@ -1268,11 +1300,18 @@ class ImagePipeline {
             factor = 1;
           }
           if (factor > 1) {
-            red = (lumaRound + (red - lumaRound) * factor).round().clamp(0, 255);
-            green =
-                (lumaRound + (green - lumaRound) * factor).round().clamp(0, 255);
-            blue =
-                (lumaRound + (blue - lumaRound) * factor).round().clamp(0, 255);
+            red = (lumaRound + (red - lumaRound) * factor).round().clamp(
+              0,
+              255,
+            );
+            green = (lumaRound + (green - lumaRound) * factor).round().clamp(
+              0,
+              255,
+            );
+            blue = (lumaRound + (blue - lumaRound) * factor).round().clamp(
+              0,
+              255,
+            );
           }
         }
 
@@ -1655,7 +1694,12 @@ class ImagePipeline {
     return out;
   }
 
-  static Int32List _dilateInt(Int32List source, int width, int height, int radius) {
+  static Int32List _dilateInt(
+    Int32List source,
+    int width,
+    int height,
+    int radius,
+  ) {
     final Int32List out = Int32List(width * height);
     for (int y = 0; y < height; y++) {
       final int y0 = y - radius < 0 ? 0 : y - radius;

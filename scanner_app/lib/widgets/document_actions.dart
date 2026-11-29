@@ -1,12 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
+import '../models/save_quality.dart';
 import '../models/scan_document.dart';
 import '../models/scan_folder.dart';
+import '../services/pdf_estimator.dart';
 import '../services/scan_store.dart';
 import '../services/share_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/tora_widgets.dart';
+import '../widgets/document_details.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/progress_dialog.dart';
+import '../widgets/quality_sheet.dart';
 
 /// Result of the "move to folder" sheet.
 ///
@@ -25,6 +32,18 @@ class DocumentActions {
   static Future<void> share(ScanDocument doc) => ShareService.sharePdf(doc);
 
   static Future<void> shareJpg(ScanDocument doc) => ShareService.shareJpg(doc);
+
+  /// Opens the properties sheet for [doc].
+  ///
+  /// The folder name is passed in rather than looked up here: the caller knows
+  /// which list it came from, and that is the name the user saw.
+  static Future<void> details(
+    BuildContext context,
+    ScanStore store,
+    ScanDocument doc, {
+    String? folderName,
+  }) =>
+      DocumentDetails.show(context, doc, store: store, folderName: folderName);
 
   static Future<String?> rename(BuildContext context, ScanDocument doc) {
     return showNameDialog(
@@ -51,9 +70,82 @@ class DocumentActions {
     }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text('Copied as "${duplicate.title}"')),
+      ..showSnackBar(SnackBar(content: Text('Copied as "${duplicate.title}"')));
+  }
+
+  /// Shrinks a scan's PDF and reports what it saved.
+  ///
+  /// The size the user picks is stored on the document, so the PDF stays at
+  /// that size after later edits instead of growing back on the next rebuild.
+  /// Picking the size again is also the way back up: the untouched captures
+  /// were never touched by any of this.
+  static Future<void> compressPdf(
+    BuildContext context,
+    ScanStore store,
+    ScanDocument doc,
+  ) async {
+    final File pdf = File(doc.pdfPath);
+    final int currentBytes = await pdf.exists() ? await pdf.length() : 0;
+
+    if (!context.mounted) {
+      return;
+    }
+    final SaveQuality? level = await QualitySheet.show(
+      context,
+      selected: doc.quality,
+      title: 'Compress PDF',
+      // The estimate renders the first page at each level, so the numbers are
+      // this document's, not a guess from a table.
+      estimates: PdfEstimator.estimate(doc),
+      currentBytes: currentBytes,
+      body:
+          'Pages are rebuilt from the untouched capture at this size and the '
+          'PDF is written again. Nothing is discarded — picking a larger size '
+          'later rebuilds it back.',
+    );
+    if (level == null || !context.mounted) {
+      return;
+    }
+
+    // The messenger outlives the dialog and the page rebuilds, so it is held
+    // here rather than fetched again after an await on a dead context.
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+
+    try {
+      final PdfCompression result = await withProgress<PdfCompression>(
+        context,
+        (void Function(String) report) => store.compressPdf(
+          doc,
+          level,
+          onPage: (int page, int total) =>
+              report('Rendering page $page of $total…'),
+        ),
+        initialLabel: 'Compressing…',
       );
+
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(_compressed(result))));
+    } catch (error) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Could not compress that PDF: $error')),
+        );
+    }
+  }
+
+  static String _compressed(PdfCompression result) {
+    final String before = formatBytes(result.before);
+    final String after = formatBytes(result.after);
+    if (!result.shrank) {
+      return 'PDF rebuilt at ${result.level.label.toLowerCase()} · $after. '
+          'It was already that size.';
+    }
+    final int percent = result.before == 0
+        ? 0
+        : (result.savedBytes * 100 / result.before).round();
+    return 'PDF $before → $after · $percent% smaller';
   }
 
   static Future<bool> confirmDelete(

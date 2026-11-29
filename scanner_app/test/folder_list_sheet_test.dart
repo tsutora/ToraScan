@@ -18,7 +18,7 @@ List<ScanFolder> _folders(int count) => <ScanFolder>[
 Future<void> _pumpOpener(
   WidgetTester tester, {
   required int folders,
-  required void Function(List<int>?) onResult,
+  required void Function(FolderListResult?) onResult,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -52,7 +52,7 @@ void main() {
   testWidgets('lists every folder with its scan count', (
     WidgetTester tester,
   ) async {
-    await _pumpOpener(tester, folders: 3, onResult: (List<int>? _) {});
+    await _pumpOpener(tester, folders: 3, onResult: (FolderListResult? _) {});
 
     expect(find.text('ALL FOLDERS'), findsOneWidget);
     expect(find.text('Folder 1'), findsOneWidget);
@@ -63,27 +63,27 @@ void main() {
   });
 
   testWidgets('DONE returns the untouched order', (WidgetTester tester) async {
-    List<int>? result;
+    FolderListResult? result;
     await _pumpOpener(
       tester,
       folders: 3,
-      onResult: (List<int>? r) => result = r,
+      onResult: (FolderListResult? r) => result = r,
     );
 
     await tester.tap(find.text('DONE'));
     await tester.pumpAndSettle();
 
-    expect(result, <int>[0, 1, 2]);
+    expect(result?.order, <int>[0, 1, 2]);
   });
 
   testWidgets('dragging a handle moves that folder', (
     WidgetTester tester,
   ) async {
-    List<int>? result;
+    FolderListResult? result;
     await _pumpOpener(
       tester,
       folders: 2,
-      onResult: (List<int>? r) => result = r,
+      onResult: (FolderListResult? r) => result = r,
     );
 
     // Drag the first folder down past the second.
@@ -97,13 +97,28 @@ void main() {
     await tester.tap(find.text('DONE'));
     await tester.pumpAndSettle();
 
-    expect(result, <int>[1, 0]);
+    expect(result?.order, <int>[1, 0]);
+  });
+
+  testWidgets('tapping a folder asks to open it', (WidgetTester tester) async {
+    FolderListResult? result;
+    await _pumpOpener(
+      tester,
+      folders: 3,
+      onResult: (FolderListResult? r) => result = r,
+    );
+
+    await tester.tap(find.text('Folder 2'));
+    await tester.pumpAndSettle();
+
+    expect(result?.opened?.id, 'folder-1');
+    expect(result?.order, isNull);
   });
 
   testWidgets('an empty library says so instead of showing a DONE on nothing', (
     WidgetTester tester,
   ) async {
-    await _pumpOpener(tester, folders: 0, onResult: (List<int>? _) {});
+    await _pumpOpener(tester, folders: 0, onResult: (FolderListResult? _) {});
 
     expect(find.text('ALL FOLDERS'), findsOneWidget);
     expect(find.textContaining('No folders yet'), findsOneWidget);

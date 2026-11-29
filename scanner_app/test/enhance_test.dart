@@ -490,7 +490,13 @@ void main() {
       ImagePipeline.processPreset(img.encodeJpg(page), ScanPreset.auto),
     )!;
 
-    final band = meanIn(after, (w * 0.70).round(), (w * 0.82).round(), 300, 700);
+    final band = meanIn(
+      after,
+      (w * 0.70).round(),
+      (w * 0.82).round(),
+      300,
+      700,
+    );
     final lit = meanIn(after, (w * 0.30).round(), (w * 0.50).round(), 300, 700);
     final double bandLuma = band.r * 0.299 + band.g * 0.587 + band.b * 0.114;
     final double litLuma = lit.r * 0.299 + lit.g * 0.587 + lit.b * 0.114;
@@ -498,13 +504,15 @@ void main() {
     expect(
       bandLuma,
       greaterThan(240),
-      reason: 'the shadow along the edge is still there: '
+      reason:
+          'the shadow along the edge is still there: '
           '${bandLuma.toStringAsFixed(1)}',
     );
     expect(
       litLuma - bandLuma,
       lessThan(8),
-      reason: 'the shadowed band is '
+      reason:
+          'the shadowed band is '
           '${(litLuma - bandLuma).toStringAsFixed(1)} levels darker',
     );
   });
@@ -534,8 +542,13 @@ void main() {
     }
 
     double saturation(img.Image image, int x0, int x1) {
-      final ({double r, double g, double b}) mean =
-          meanIn(image, x0, x1, (h * 0.40).round(), (h * 0.60).round());
+      final ({double r, double g, double b}) mean = meanIn(
+        image,
+        x0,
+        x1,
+        (h * 0.40).round(),
+        (h * 0.60).round(),
+      );
       final double hi = math.max(mean.r, math.max(mean.g, mean.b));
       final double lo = math.min(mean.r, math.min(mean.g, mean.b));
       return hi <= 0 ? 0 : (hi - lo) / hi;
@@ -561,14 +574,16 @@ void main() {
     expect(
       colourGap,
       lessThan(0.09),
-      reason: 'colour drifted across the shadow boundary by '
+      reason:
+          'colour drifted across the shadow boundary by '
           '${colourGap.toStringAsFixed(3)} '
           '(enhanced: ${enhancedGap.toStringAsFixed(3)})',
     );
     expect(
       colourGap,
       lessThan(enhancedGap * 0.7),
-      reason: 'colour should drift clearly less than enhanced: '
+      reason:
+          'colour should drift clearly less than enhanced: '
           '${colourGap.toStringAsFixed(3)} vs '
           '${enhancedGap.toStringAsFixed(3)}',
     );
@@ -627,7 +642,8 @@ void main() {
     expect(
       got,
       lessThan(before * 1.02),
-      reason: 'paper chroma grew from '
+      reason:
+          'paper chroma grew from '
           '${before.toStringAsFixed(1)} to ${got.toStringAsFixed(1)}',
     );
   });
@@ -727,8 +743,14 @@ void main() {
     for (int y = y0; y < y1; y++) {
       for (int x = x0; x < x1; x++) {
         final img.Pixel p = image.getPixel(x, y);
-        final int hi = math.max(p.r.toInt(), math.max(p.g.toInt(), p.b.toInt()));
-        final int lo = math.min(p.r.toInt(), math.min(p.g.toInt(), p.b.toInt()));
+        final int hi = math.max(
+          p.r.toInt(),
+          math.max(p.g.toInt(), p.b.toInt()),
+        );
+        final int lo = math.min(
+          p.r.toInt(),
+          math.min(p.g.toInt(), p.b.toInt()),
+        );
         final int chroma = hi - lo;
         sum += chroma;
         total++;
@@ -764,7 +786,8 @@ void main() {
       expect(
         shadow.over,
         lessThan(0.01),
-        reason: 'floor $floor: '
+        reason:
+            'floor $floor: '
             '${(shadow.over * 100).toStringAsFixed(1)}% of the shadow is visibly coloured',
       );
       expect(shadow.worst, lessThan(22));
@@ -840,7 +863,8 @@ void main() {
     expect(
       luma,
       greaterThan(232),
-      reason: 'the corner is still shaded: '
+      reason:
+          'the corner is still shaded: '
           '${r.toStringAsFixed(0)},${g.toStringAsFixed(0)},'
           '${b.toStringAsFixed(0)}',
     );
@@ -864,8 +888,10 @@ void main() {
     for (int y = 0; y < h; y++) {
       for (int x = 0; x < w; x++) {
         final double across = ((x / (w - 1)) - 0.10) / 0.80;
-        final double shade = 1 -
-            0.45 * (across <= 0 || across >= 1 ? 0 : math.sin(across * math.pi));
+        final double shade =
+            1 -
+            0.45 *
+                (across <= 0 || across >= 1 ? 0 : math.sin(across * math.pi));
         int r = (226 * shade).round();
         int g = (222 * shade).round();
         int b = (216 * shade).round();
@@ -897,7 +923,13 @@ void main() {
     final int y0 = (h * 0.49).round();
     final int y1 = (h * 0.575).round();
     final block = meanIn(after, (w * 0.20).round(), (w * 0.80).round(), y0, y1);
-    final margin = meanIn(after, (w * 0.01).round(), (w * 0.09).round(), y0, y1);
+    final margin = meanIn(
+      after,
+      (w * 0.01).round(),
+      (w * 0.09).round(),
+      y0,
+      y1,
+    );
     final double blockLuma =
         block.r * 0.299 + block.g * 0.587 + block.b * 0.114;
     final double marginLuma =
@@ -906,13 +938,15 @@ void main() {
     expect(
       blockLuma,
       greaterThan(240),
-      reason: 'the shadow behind the text is still there: '
+      reason:
+          'the shadow behind the text is still there: '
           '${blockLuma.toStringAsFixed(1)}',
     );
     expect(
       marginLuma - blockLuma,
       lessThan(8),
-      reason: 'the text block is ${(marginLuma - blockLuma).toStringAsFixed(1)} '
+      reason:
+          'the text block is ${(marginLuma - blockLuma).toStringAsFixed(1)} '
           'levels darker than the margins',
     );
   });
@@ -1166,13 +1200,15 @@ void main() {
       expect(
         block.r,
         greaterThan(170),
-        reason: '${preset.label} lost the red: '
+        reason:
+            '${preset.label} lost the red: '
             '${block.r.round()},${block.g.round()},${block.b.round()}',
       );
       expect(
         block.b,
         lessThan(110),
-        reason: '${preset.label} turned the red into pink: '
+        reason:
+            '${preset.label} turned the red into pink: '
             '${block.r.round()},${block.g.round()},${block.b.round()}',
       );
       expect((hi - lo) / hi, greaterThan(0.55));
@@ -1221,13 +1257,15 @@ void main() {
     expect(
       patch,
       greaterThan(before * 1.35),
-      reason: 'the tint came back at only '
+      reason:
+          'the tint came back at only '
           '${patch.toStringAsFixed(3)} from ${before.toStringAsFixed(3)}',
     );
     expect(
       paper,
       lessThan(0.02),
-      reason: 'the paper itself gained colour: '
+      reason:
+          'the paper itself gained colour: '
           '${(paper * 100).toStringAsFixed(1)} %',
     );
   });

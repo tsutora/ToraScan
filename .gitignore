@@ -25,3 +25,8 @@ scanner_app/android/local.properties
 /shop-drawing/
 /shots/
 /tokens.css
+
+# Rust build output, generated native libraries, and the recorded test cases
+scanner_app/rust/target/
+scanner_app/android/app/src/main/jniLibs/
+scanner_app/rust/app-cases/

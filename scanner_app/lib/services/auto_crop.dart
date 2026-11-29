@@ -381,13 +381,7 @@ class AutoCrop {
         final double px = a.x + dx * t;
         final double py = a.y + dy * t;
         final int one = _lumaAt(luma, w, h, px + nx * reach, py + ny * reach);
-        final int other = _lumaAt(
-          luma,
-          w,
-          h,
-          px - nx * reach,
-          py - ny * reach,
-        );
+        final int other = _lumaAt(luma, w, h, px - nx * reach, py - ny * reach);
         // A sample that falls outside the frame is no evidence either way: a
         // page photographed right up to the edge has two borders with nothing
         // beyond them, and counting those as zero contrast would reject a
@@ -446,10 +440,8 @@ class AutoCrop {
   /// Grows a quad by [amount] around its centre, then clamps it to the frame.
   static CropQuad _expand(CropQuad quad, double amount) {
     final double scale = 1 + amount;
-    final double cx =
-        (quad.tlX + quad.trX + quad.brX + quad.blX) / 4;
-    final double cy =
-        (quad.tlY + quad.trY + quad.brY + quad.blY) / 4;
+    final double cx = (quad.tlX + quad.trX + quad.brX + quad.blX) / 4;
+    final double cy = (quad.tlY + quad.trY + quad.brY + quad.blY) / 4;
     double grow(double value, double centre) =>
         (centre + (value - centre) * scale).clamp(0.0, 1.0);
     return CropQuad(

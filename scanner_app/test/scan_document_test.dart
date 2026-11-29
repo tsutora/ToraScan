@@ -108,9 +108,6 @@ void main() {
 
     // A document written before the setting existed keeps max detail.
     final Map<String, dynamic> legacy = doc.toJson()..remove('quality');
-    expect(
-      ScanDocument.fromJson(legacy).quality,
-      SaveQuality.original,
-    );
+    expect(ScanDocument.fromJson(legacy).quality, SaveQuality.original);
   });
 }

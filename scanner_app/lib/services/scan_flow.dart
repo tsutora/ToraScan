@@ -16,11 +16,11 @@ import '../screens/preview_screen.dart';
 import '../screens/scanner_screen.dart';
 import '../services/document_import.dart';
 import '../services/pdf_builder.dart';
-import '../services/scan_processor.dart';
 import '../services/scan_store.dart';
 import '../theme/app_theme.dart';
 import '../theme/tora_widgets.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/progress_dialog.dart';
 import '../widgets/share_sheet.dart';
 
 /// What the mode sheet chose: a camera session, or a PDF to import.
@@ -197,26 +197,11 @@ class ScanFlow {
           '${DateTime.now().microsecondsSinceEpoch}',
         );
 
-        final List<String> raster = await DocumentImport.rasterizePdf(
+        return await DocumentImport.importPdf(
           pdf,
-          Directory('${dir.path}${separator}pdf'),
-          onPage: (int page) => report('Importing page $page…'),
+          dir,
+          onPage: (int done) => report('Importing page $done…'),
         );
-
-        final List<ScanCapture> captures = <ScanCapture>[];
-        for (int i = 0; i < raster.length; i++) {
-          final String stamp = (i + 1).toString().padLeft(2, '0');
-          report('Preparing page ${i + 1} of ${raster.length}…');
-          captures.add(
-            await ScanProcessor.prepare(
-              sourcePath: raster[i],
-              rawPath: '${dir.path}${separator}raw_$stamp.jpg',
-              thumbPath: '${dir.path}${separator}thumb_$stamp.jpg',
-              detectCrop: false,
-            ),
-          );
-        }
-        return captures;
       }, initialLabel: 'Reading PDF…');
     } catch (error) {
       if (context.mounted) {
@@ -344,32 +329,12 @@ class ScanFlow {
     return doc;
   }
 
+  /// The scan flow's own name for the shared progress dialog.
   static Future<T> _withProgress<T>(
     BuildContext context,
     Future<T> Function(void Function(String) report) action, {
     String initialLabel = 'Saving…',
-  }) async {
-    final ValueNotifier<String> label = ValueNotifier<String>(initialLabel);
-    final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
-
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        useRootNavigator: true,
-        builder: (_) => _ProgressDialog(label: label),
-      ),
-    );
-
-    try {
-      return await action((String value) => label.value = value);
-    } finally {
-      if (navigator.canPop()) {
-        navigator.pop();
-      }
-      WidgetsBinding.instance.addPostFrameCallback((_) => label.dispose());
-    }
-  }
+  }) => withProgress(context, action, initialLabel: initialLabel);
 }
 
 /// Single page, a batch session, or a PDF. Three rows, no ceremony.
@@ -466,46 +431,6 @@ class _ModeRow extends StatelessWidget {
             ),
             Icon(Icons.chevron_right, size: 18, color: p.inkFaint),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ProgressDialog extends StatelessWidget {
-  const _ProgressDialog({required this.label});
-
-  final ValueNotifier<String> label;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: Dialog(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-              const SizedBox(width: 18),
-              Flexible(
-                child: ValueListenableBuilder<String>(
-                  valueListenable: label,
-                  builder:
-                      (BuildContext context, String value, Widget? child) =>
-                          Text(
-                            value,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

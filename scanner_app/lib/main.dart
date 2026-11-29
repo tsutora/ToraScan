@@ -3,12 +3,25 @@ import 'package:flutter/services.dart';
 
 import 'screens/home_screen.dart';
 import 'screens/storage_gate.dart';
+import 'services/rust_core.dart';
 import 'services/storage_service.dart';
+import 'src/rust/frb_generated.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // The Rust core carries every pixel pass. Loading it is best effort: if the
+  // native library is missing the app still runs, because EnhanceService falls
+  // back to the Dart pipeline that the recorded cases were made from.
+  try {
+    await RustLib.init();
+    RustCore.markLoaded();
+    debugPrint('TORA  rust core loaded');
+  } catch (error) {
+    debugPrint('TORA  rust core unavailable: $error');
+  }
 
   // ToraScan is a portrait app: a page is taller than it is wide, and the
   // viewfinder, the crop screen and the preview all lay themselves out for one

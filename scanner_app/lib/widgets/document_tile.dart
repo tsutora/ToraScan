@@ -18,21 +18,41 @@ class DocumentTile extends StatelessWidget {
     required this.onTap,
     required this.onShare,
     required this.onShareJpg,
+    required this.onCompress,
+    required this.onDetails,
     required this.onRename,
     required this.onCopy,
     required this.onMove,
     required this.onDelete,
     this.folderLabel,
     this.isFirst = false,
+    this.selecting = false,
+    this.selected = false,
+    this.selectionOrder,
+    this.onLongPress,
   });
 
   final ScanDocument document;
   final String subtitle;
   final String? folderLabel;
   final bool isFirst;
+
+  /// Multi-select mode: a long press starts it, a tap toggles, and every row
+  /// grows a mark so the list reads as a set rather than a library.
+  final bool selecting;
+  final bool selected;
+
+  /// Where this scan sits in the merge order, shown inside the mark. The order
+  /// is the library order, which is also the order the pages will land in, so
+  /// the number is the answer to "which one comes first?".
+  final int? selectionOrder;
+
+  final VoidCallback? onLongPress;
   final VoidCallback onTap;
   final VoidCallback onShare;
   final VoidCallback onShareJpg;
+  final VoidCallback onCompress;
+  final VoidCallback onDetails;
   final VoidCallback onRename;
   final VoidCallback onCopy;
   final VoidCallback onMove;
@@ -47,6 +67,7 @@ class DocumentTile extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
@@ -57,6 +78,35 @@ class DocumentTile extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
+              if (selecting)
+                Container(
+                  width: 22,
+                  height: 22,
+                  margin: const EdgeInsets.only(right: 10),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? p.accent : Colors.transparent,
+                    border: Border.all(
+                      color: selected ? p.accent : p.lineStrong,
+                      width: ToraShape.stroke,
+                    ),
+                  ),
+                  child: selected
+                      ? (selectionOrder == null
+                            ? Icon(Icons.check, size: 14, color: p.onAccent)
+                            : Text(
+                                '$selectionOrder',
+                                style: toraType(
+                                  10,
+                                  FontWeight.w700,
+                                  color: p.onAccent,
+                                  tabular: true,
+                                  height: 1.1,
+                                ),
+                              ))
+                      : null,
+                ),
               Container(
                 width: 44,
                 height: 56,
@@ -126,6 +176,10 @@ class DocumentTile extends StatelessWidget {
                       onShare();
                     case 'shareJpg':
                       onShareJpg();
+                    case 'compress':
+                      onCompress();
+                    case 'details':
+                      onDetails();
                     case 'rename':
                       onRename();
                     case 'copy':
@@ -147,13 +201,14 @@ class DocumentTile extends StatelessWidget {
                         child: Text('Share as JPG'),
                       ),
                       PopupMenuItem<String>(
+                        value: 'compress',
+                        child: Text('Compress PDF'),
+                      ),
+                      PopupMenuItem<String>(
                         value: 'rename',
                         child: Text('Rename'),
                       ),
-                      PopupMenuItem<String>(
-                        value: 'copy',
-                        child: Text('Copy'),
-                      ),
+                      PopupMenuItem<String>(value: 'copy', child: Text('Copy')),
                       PopupMenuItem<String>(
                         value: 'move',
                         child: Text('Move to folder'),
@@ -161,6 +216,12 @@ class DocumentTile extends StatelessWidget {
                       PopupMenuItem<String>(
                         value: 'delete',
                         child: Text('Delete'),
+                      ),
+                      // Last on purpose: properties are a look, not an action,
+                      // so they sit apart from the things that change the file.
+                      PopupMenuItem<String>(
+                        value: 'details',
+                        child: Text('Details'),
                       ),
                     ],
               ),

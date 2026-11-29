@@ -4,15 +4,30 @@ import '../models/scan_folder.dart';
 import '../theme/app_theme.dart';
 import '../theme/tora_widgets.dart';
 
+/// What the sheet hands back: an edited order, or the folder a row tap asked to
+/// open. Null (not this type) means the sheet was dismissed without either.
+class FolderListResult {
+  const FolderListResult._({this.order, this.opened});
+
+  /// The new order expressed as *old* indices: `order[i]` is the folder that
+  /// now sits at position `i`.
+  const FolderListResult.reordered(List<int> order) : this._(order: order);
+
+  /// The folder the user tapped to open.
+  const FolderListResult.opened(ScanFolder folder) : this._(opened: folder);
+
+  final List<int>? order;
+  final ScanFolder? opened;
+}
+
 /// Every folder in one place, with its scans counted and its position movable.
 ///
 /// The home strip is a preview: it scrolls sideways and only ever shows the
 /// first few folders. This sheet is the whole list, and the only place the
 /// order can be changed — dragging a row is the edit, DONE is the commit.
 ///
-/// The result is the new order expressed as *old* indices: `result[i]` is the
-/// folder that now sits at position `i`. Returns null when the sheet was
-/// dismissed without pressing DONE.
+/// A row is also a way in: tapping one closes the sheet and asks the caller to
+/// open that folder, so the full list is a launcher as well as an editor.
 class FolderListSheet extends StatefulWidget {
   const FolderListSheet({
     super.key,
@@ -28,13 +43,13 @@ class FolderListSheet extends StatefulWidget {
 
   final ToraPalette palette;
 
-  static Future<List<int>?> show(
+  static Future<FolderListResult?> show(
     BuildContext context, {
     required List<ScanFolder> folders,
     required List<int> counts,
     required ToraPalette palette,
   }) {
-    return showModalBottomSheet<List<int>>(
+    return showModalBottomSheet<FolderListResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: palette.surface,
@@ -70,8 +85,10 @@ class _FolderListSheetState extends State<FolderListSheet> {
                   const Spacer(),
                   if (_order.isNotEmpty)
                     TextButton(
-                      onPressed: () =>
-                          Navigator.pop(context, List<int>.from(_order)),
+                      onPressed: () => Navigator.pop(
+                        context,
+                        FolderListResult.reordered(List<int>.from(_order)),
+                      ),
                       child: const Text('DONE'),
                     ),
                 ],
@@ -108,6 +125,10 @@ class _FolderListSheetState extends State<FolderListSheet> {
 
                     return ListTile(
                       key: ValueKey<String>(folder.id),
+                      onTap: () => Navigator.pop(
+                        context,
+                        FolderListResult.opened(folder),
+                      ),
                       leading: ToraMicro(
                         (index + 1).toString().padLeft(2, '0'),
                         color: p.inkFaint,

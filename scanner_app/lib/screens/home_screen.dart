@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../models/scan_document.dart';
 import '../models/scan_folder.dart';
 import '../services/library_search.dart';
+import '../services/rust_core.dart';
 import '../services/scan_flow.dart';
 import '../services/scan_store.dart';
 import '../services/storage_service.dart';
@@ -16,6 +17,7 @@ import '../widgets/folder_list_sheet.dart';
 import '../widgets/folder_plate.dart';
 import '../widgets/name_dialog.dart';
 import '../widgets/no_matches.dart';
+import '../widgets/progress_dialog.dart';
 import '../widgets/search_field.dart';
 import '../widgets/theme_drawer.dart';
 import 'editor_screen.dart';
@@ -98,8 +100,95 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// What the list below the field should show. With the field closed there is
   /// no query, so this is the library itself.
-  List<ScanDocument> get _visible =>
-      _searching ? searchByName(_documents, _searchController.text) : _documents;
+  List<ScanDocument> get _visible => _searching
+      ? searchByName(_documents, _searchController.text)
+      : _documents;
+
+  /// Ids picked by long-press. Selection mode is simply "this set is not
+  /// empty", which keeps the back button and the scan button honest without a
+  /// second flag to keep in sync.
+  final Set<String> _selected = <String>{};
+
+  bool get _selecting => _selected.isNotEmpty;
+
+  /// The picked scans, in library order rather than the order they were tapped:
+  /// a merge should read the way the list does.
+  List<ScanDocument> get _pickedDocs => _documents
+      .where((ScanDocument doc) => _selected.contains(doc.id))
+      .toList();
+
+  void _toggleSelection(ScanDocument doc) {
+    setState(() {
+      if (!_selected.remove(doc.id)) {
+        _selected.add(doc.id);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    if (_selected.isEmpty) {
+      return;
+    }
+    setState(_selected.clear);
+  }
+
+  /// Joins the picked scans into one new document.
+  ///
+  /// The pages are copied, not re-encoded, so the merge cannot cost quality.
+  /// The sources stay put: a merge that quietly deleted five scans would be a
+  /// bad trade for one tap saved, and the new document is one delete away from
+  /// undone.
+  Future<void> _mergeSelected() async {
+    final List<ScanDocument> docs = _pickedDocs;
+    if (docs.length < 2) {
+      _toast('Pick at least two scans to merge.');
+      return;
+    }
+
+    final String? title = await showNameDialog(
+      context,
+      initial: docs.first.title,
+      title: 'Merge ${docs.length} scans',
+      confirmLabel: 'Merge',
+    );
+    if (title == null || !mounted) {
+      return;
+    }
+
+    try {
+      final ScanDocument merged = await withProgress<ScanDocument>(
+        context,
+        (void Function(String) report) => _store.merge(docs, title: title),
+        initialLabel: 'Merging ${docs.length} scans…',
+      );
+      _clearSelection();
+      await _reload();
+      if (!mounted) {
+        return;
+      }
+      _toast('Merged into "${merged.title}" · ${merged.pageCount} pages');
+    } catch (error) {
+      if (mounted) {
+        _toast('Could not merge those scans: $error');
+      }
+    }
+  }
+
+  /// Folders whose names answer the query. A folder is a place in the library
+  /// rather than a scan, so it is listed above the scans, and tapping one opens
+  /// it — searching for "bbm" should reach the BBM folder, not just its pages.
+  List<ScanFolder> get _matchingFolders {
+    if (!_searching) {
+      return const <ScanFolder>[];
+    }
+    final String query = _searchController.text;
+    if (query.trim().isEmpty) {
+      return const <ScanFolder>[];
+    }
+    return _folders
+        .where((ScanFolder folder) => nameMatches(folder.name, query))
+        .toList();
+  }
 
   void _openSearch() {
     setState(() => _searching = true);
@@ -116,7 +205,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _searchController.clear();
     setState(() {});
   }
-
 
   Future<void> _scan() async {
     setState(() => _busy = true);
@@ -180,13 +268,26 @@ class _HomeScreenState extends State<HomeScreen> {
         _documents.where((ScanDocument d) => d.folderId == folder.id).length,
     ];
 
-    final List<int>? order = await FolderListSheet.show(
+    final FolderListResult? result = await FolderListSheet.show(
       context,
       folders: _folders,
       counts: counts,
       palette: ToraPalette.of(context),
     );
-    if (order == null || !mounted) {
+    if (result == null || !mounted) {
+      return;
+    }
+
+    // A row tap means "take me there", not "reorder": the sheet is gone and the
+    // folder opens over the library it was picked from.
+    final ScanFolder? opened = result.opened;
+    if (opened != null) {
+      await _openFolder(opened);
+      return;
+    }
+
+    final List<int>? order = result.order;
+    if (order == null) {
       return;
     }
 
@@ -300,6 +401,10 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         // Back closes a search before it offers to close the app: while the
         // field is open, leaving the library is almost never what was meant.
+        if (_selecting) {
+          _clearSelection();
+          return;
+        }
         if (_searching) {
           _closeSearch();
           return;
@@ -320,7 +425,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: <Widget>[
-                      SliverToBoxAdapter(child: _masthead(context)),
+                      SliverToBoxAdapter(
+                        child: _selecting
+                            ? _selectionBar(context)
+                            : _masthead(context),
+                      ),
                       if (_searching)
                         SliverToBoxAdapter(
                           child: ToraSearchField(
@@ -331,6 +440,22 @@ class _HomeScreenState extends State<HomeScreen> {
                         )
                       else
                         SliverToBoxAdapter(child: _folderStrip(context)),
+                      if (_matchingFolders.isNotEmpty) ...<Widget>[
+                        SliverToBoxAdapter(
+                          child: ToraSectionHeader(
+                            label: 'Folders',
+                            trailing: '${_matchingFolders.length}',
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          sliver: SliverList.builder(
+                            itemCount: _matchingFolders.length,
+                            itemBuilder: (BuildContext context, int index) =>
+                                _folderRow(context, _matchingFolders[index]),
+                          ),
+                        ),
+                      ],
                       SliverToBoxAdapter(
                         child: ToraSectionHeader(
                           label: _searching ? 'Results' : 'All scans',
@@ -344,7 +469,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           hasScrollBody: false,
                           child: _EmptyLibrary(onScan: _busy ? null : _scan),
                         )
-                      else if (_visible.isEmpty)
+                      else if (_visible.isEmpty && _matchingFolders.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: NoMatches(
@@ -367,9 +492,31 @@ class _HomeScreenState extends State<HomeScreen> {
                                     '${doc.pageCount == 1 ? 'page' : 'pages'}'
                                     ' · ${_stamp.format(doc.createdAt)}',
                                 folderLabel: _folderOf(doc)?.name,
-                                onTap: () => _open(doc),
+                                selecting: _selecting,
+                                selected: _selected.contains(doc.id),
+                                selectionOrder: _selected.contains(doc.id)
+                                    ? _pickedDocs.indexWhere(
+                                            (ScanDocument d) => d.id == doc.id,
+                                          ) +
+                                          1
+                                    : null,
+                                onLongPress: () => _toggleSelection(doc),
+                                onTap: () => _selecting
+                                    ? _toggleSelection(doc)
+                                    : _open(doc),
                                 onShare: () => DocumentActions.share(doc),
                                 onShareJpg: () => DocumentActions.shareJpg(doc),
+                                onCompress: () => DocumentActions.compressPdf(
+                                  context,
+                                  _store,
+                                  doc,
+                                ),
+                                onDetails: () => DocumentActions.details(
+                                  context,
+                                  _store,
+                                  doc,
+                                  folderName: _folderOf(doc)?.name,
+                                ),
                                 onRename: () => _rename(doc),
                                 onCopy: () => _copy(doc),
                                 onMove: () => _move(doc),
@@ -383,12 +530,108 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
         ),
-        floatingActionButton: _scanButton(),
+        floatingActionButton: _selecting ? null : _scanButton(),
+      ),
+    );
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Stands in for the masthead while scans are picked: how many, a way out,
+  /// and the one action selection exists for.
+  Widget _selectionBar(BuildContext context) {
+    final ToraPalette p = ToraPalette.of(context);
+    final int count = _selected.length;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+      child: Row(
+        children: <Widget>[
+          IconButton(
+            tooltip: 'Cancel selection',
+            onPressed: _clearSelection,
+            icon: Icon(Icons.close, size: 20, color: p.inkSoft),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                ToraLabel('$count picked', color: p.ink),
+                ToraMicro(
+                  count < 2 ? 'Pick one more' : 'Ready to merge',
+                  maxLines: 1,
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: count < 2 ? null : _mergeSelected,
+            child: Text(
+              'MERGE',
+              style: toraType(
+                11,
+                FontWeight.w700,
+                tracking: 1.2,
+                color: count < 2 ? p.inkFaint : p.accentText,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   // ------------------------------------------------------------- masthead
+
+  /// One folder in the search results: its number, its name, and how many scans
+  /// are filed inside it. The whole row opens the folder.
+  Widget _folderRow(BuildContext context, ScanFolder folder) {
+    final ToraPalette p = ToraPalette.of(context);
+    final int number = _folders.indexOf(folder) + 1;
+    final int count = _documents
+        .where((ScanDocument doc) => doc.folderId == folder.id)
+        .length;
+
+    return InkWell(
+      onTap: () => _openFolder(folder),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: p.line)),
+        ),
+        child: Row(
+          children: <Widget>[
+            ToraMicro(
+              number.toString().padLeft(2, '0'),
+              color: p.inkFaint,
+              upper: false,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                folder.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: toraType(14.5, FontWeight.w600, color: p.ink),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ToraMicro(
+              '$count ${count == 1 ? 'scan' : 'scans'}',
+              color: p.inkFaint,
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right, size: 18, color: p.inkFaint),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _masthead(BuildContext context) {
     final ToraPalette p = ToraPalette.of(context);
@@ -422,6 +665,13 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: 8),
           ToraMicro(
             widget.storageMode == StorageMode.shared ? 'On device' : 'Private',
+            maxLines: 1,
+          ),
+          // The build mark: this build carries the Rust core.
+          const SizedBox(width: 6),
+          ToraMicro(
+            'Rust',
+            color: RustCore.loaded ? p.accentText : p.inkFaint,
             maxLines: 1,
           ),
           if (_documents.isNotEmpty && !_searching)

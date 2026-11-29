@@ -29,26 +29,23 @@ void main() {
   });
 
   test('matching ignores case', () {
-    expect(
-      _titles(searchByName(library, 'KWITANSI')),
-      <String>['Kwitansi Sewa Kendaraan Oktober 2026'],
-    );
+    expect(_titles(searchByName(library, 'KWITANSI')), <String>[
+      'Kwitansi Sewa Kendaraan Oktober 2026',
+    ]);
   });
 
   test('every word of the query must appear in the name', () {
-    expect(
-      _titles(searchByName(library, 'kwitansi okt')),
-      <String>['Kwitansi Sewa Kendaraan Oktober 2026'],
-    );
+    expect(_titles(searchByName(library, 'kwitansi okt')), <String>[
+      'Kwitansi Sewa Kendaraan Oktober 2026',
+    ]);
     // Both words exist in the library, but not in the same name.
     expect(searchByName(library, 'kwitansi uji'), isEmpty);
   });
 
   test('words may be typed in any order', () {
-    expect(
-      _titles(searchByName(library, 'oktober  kwitansi')),
-      <String>['Kwitansi Sewa Kendaraan Oktober 2026'],
-    );
+    expect(_titles(searchByName(library, 'oktober  kwitansi')), <String>[
+      'Kwitansi Sewa Kendaraan Oktober 2026',
+    ]);
   });
 
   test('a name with no matching word gives no results', () {
@@ -56,10 +53,10 @@ void main() {
   });
 
   test('the library order is kept, not re-ranked by match position', () {
-    expect(
-      _titles(searchByName(library, '2026')),
-      <String>['Kwitansi Sewa Kendaraan Oktober 2026', 'Scan 31 Oct 2026 22.10'],
-    );
+    expect(_titles(searchByName(library, '2026')), <String>[
+      'Kwitansi Sewa Kendaraan Oktober 2026',
+      'Scan 31 Oct 2026 22.10',
+    ]);
   });
 
   test('names are matched literally, not as patterns', () {

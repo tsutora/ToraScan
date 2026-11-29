@@ -21,7 +21,9 @@ Directory _phone(WidgetTester tester) {
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 
-  final Directory temp = Directory.systemTemp.createTempSync('torascan_search_');
+  final Directory temp = Directory.systemTemp.createTempSync(
+    'torascan_search_',
+  );
   addTearDown(() {
     try {
       if (temp.existsSync()) {

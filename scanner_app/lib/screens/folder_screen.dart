@@ -6,11 +6,13 @@ import '../models/scan_folder.dart';
 import '../services/library_search.dart';
 import '../services/scan_flow.dart';
 import '../services/scan_store.dart';
+import '../theme/app_theme.dart';
 import '../theme/tora_widgets.dart';
 import '../widgets/document_actions.dart';
 import '../widgets/document_tile.dart';
 import '../widgets/name_dialog.dart';
 import '../widgets/no_matches.dart';
+import '../widgets/progress_dialog.dart';
 import '../widgets/search_field.dart';
 import 'editor_screen.dart';
 
@@ -66,6 +68,79 @@ class _FolderScreenState extends State<FolderScreen> {
   void _clearSearch() {
     _searchController.clear();
     setState(() {});
+  }
+
+  // ------------------------------------------------------------- selecting
+
+  /// Same rule as the home list: selection mode is "this set is not empty".
+  final Set<String> _selected = <String>{};
+
+  bool get _selecting => _selected.isNotEmpty;
+
+  /// Picked scans in library order, not the order they were tapped.
+  List<ScanDocument> get _pickedDocs => _documents
+      .where((ScanDocument doc) => _selected.contains(doc.id))
+      .toList();
+
+  void _toggleSelection(ScanDocument doc) {
+    setState(() {
+      if (!_selected.remove(doc.id)) {
+        _selected.add(doc.id);
+      }
+    });
+  }
+
+  void _clearSelection() {
+    if (_selected.isEmpty) {
+      return;
+    }
+    setState(_selected.clear);
+  }
+
+  /// Joins the picked scans in this folder into one new scan.
+  ///
+  /// The pages are copied, so merging costs no quality, and the sources stay in
+  /// the folder unless the merge is undone by deleting the result.
+  Future<void> _mergeSelected() async {
+    final List<ScanDocument> docs = _pickedDocs;
+    if (docs.length < 2) {
+      _toast('Pick at least two scans to merge.');
+      return;
+    }
+
+    final String? title = await showNameDialog(
+      context,
+      initial: docs.first.title,
+      title: 'Merge ${docs.length} scans',
+      confirmLabel: 'Merge',
+    );
+    if (title == null || !mounted) {
+      return;
+    }
+
+    try {
+      final ScanDocument merged = await withProgress<ScanDocument>(
+        context,
+        (void Function(String) report) =>
+            widget.store.merge(docs, title: title, folderId: widget.folder.id),
+        initialLabel: 'Merging ${docs.length} scans…',
+      );
+      _clearSelection();
+      await _reload();
+      if (mounted) {
+        _toast('Merged into "${merged.title}" · ${merged.pageCount} pages');
+      }
+    } catch (error) {
+      if (mounted) {
+        _toast('Could not merge those scans: $error');
+      }
+    }
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _reload() async {
@@ -207,9 +282,16 @@ class _FolderScreenState extends State<FolderScreen> {
 
     return PopScope(
       // Back closes the in-folder search before it leaves the folder.
-      canPop: !_searching,
+      canPop: !_searching && !_selecting,
       onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop && _searching) {
+        if (didPop) {
+          return;
+        }
+        if (_selecting) {
+          _clearSelection();
+          return;
+        }
+        if (_searching) {
           _closeSearch();
         }
       },
@@ -221,13 +303,17 @@ class _FolderScreenState extends State<FolderScreen> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Text(
-                widget.folder.name,
+                _selecting ? '${_selected.length} picked' : widget.folder.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: text.headlineSmall,
               ),
               ToraMicro(
-                _searching
+                _selecting
+                    ? (_selected.length < 2
+                          ? 'Pick one more'
+                          : 'Ready to merge')
+                    : _searching
                     ? '${_visible.length} of ${_documents.length}'
                     : '${_documents.length} '
                           '${_documents.length == 1 ? 'scan' : 'scans'}',
@@ -235,22 +321,44 @@ class _FolderScreenState extends State<FolderScreen> {
             ],
           ),
           actions: <Widget>[
-            if (_documents.isNotEmpty && !_searching)
-              IconButton(
-                tooltip: 'Search this folder',
-                onPressed: _openSearch,
-                icon: const Icon(Icons.search, size: 20),
+            if (_selecting) ...<Widget>[
+              TextButton(
+                onPressed: _selected.length < 2 ? null : _mergeSelected,
+                child: Text(
+                  'MERGE',
+                  style: toraType(
+                    11,
+                    FontWeight.w700,
+                    tracking: 1.2,
+                    color: _selected.length < 2
+                        ? ToraPalette.of(context).inkFaint
+                        : ToraPalette.of(context).accentText,
+                  ),
+                ),
               ),
-            IconButton(
-              tooltip: 'Rename folder',
-              onPressed: _renameFolder,
-              icon: const Icon(Icons.edit_outlined, size: 20),
-            ),
-            IconButton(
-              tooltip: 'Delete folder',
-              onPressed: _deleteFolder,
-              icon: const Icon(Icons.delete_outline, size: 20),
-            ),
+              IconButton(
+                tooltip: 'Cancel selection',
+                onPressed: _clearSelection,
+                icon: const Icon(Icons.close, size: 20),
+              ),
+            ] else ...<Widget>[
+              if (_documents.isNotEmpty && !_searching)
+                IconButton(
+                  tooltip: 'Search this folder',
+                  onPressed: _openSearch,
+                  icon: const Icon(Icons.search, size: 20),
+                ),
+              IconButton(
+                tooltip: 'Rename folder',
+                onPressed: _renameFolder,
+                icon: const Icon(Icons.edit_outlined, size: 20),
+              ),
+              IconButton(
+                tooltip: 'Delete folder',
+                onPressed: _deleteFolder,
+                icon: const Icon(Icons.delete_outline, size: 20),
+              ),
+            ],
             const SizedBox(width: 4),
           ],
         ),
@@ -294,9 +402,31 @@ class _FolderScreenState extends State<FolderScreen> {
                                     '${doc.pageCount} '
                                     '${doc.pageCount == 1 ? 'page' : 'pages'}'
                                     ' · ${_stamp.format(doc.createdAt)}',
-                                onTap: () => _open(doc),
+                                selecting: _selecting,
+                                selected: _selected.contains(doc.id),
+                                selectionOrder: _selected.contains(doc.id)
+                                    ? _pickedDocs.indexWhere(
+                                            (ScanDocument d) => d.id == doc.id,
+                                          ) +
+                                          1
+                                    : null,
+                                onLongPress: () => _toggleSelection(doc),
+                                onTap: () => _selecting
+                                    ? _toggleSelection(doc)
+                                    : _open(doc),
                                 onShare: () => DocumentActions.share(doc),
                                 onShareJpg: () => DocumentActions.shareJpg(doc),
+                                onCompress: () => DocumentActions.compressPdf(
+                                  context,
+                                  widget.store,
+                                  doc,
+                                ),
+                                onDetails: () => DocumentActions.details(
+                                  context,
+                                  widget.store,
+                                  doc,
+                                  folderName: widget.folder.name,
+                                ),
                                 onRename: () => _rename(doc),
                                 onCopy: () => _copy(doc),
                                 onMove: () => _move(doc),
@@ -307,11 +437,13 @@ class _FolderScreenState extends State<FolderScreen> {
                   ),
                 ],
               ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _busy ? null : _scan,
-          icon: const Icon(Icons.document_scanner_outlined, size: 20),
-          label: const Text('SCAN HERE'),
-        ),
+        floatingActionButton: _selecting
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: _busy ? null : _scan,
+                icon: const Icon(Icons.document_scanner_outlined, size: 20),
+                label: const Text('SCAN HERE'),
+              ),
       ),
     );
   }

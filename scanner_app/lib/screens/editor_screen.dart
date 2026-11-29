@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/crop_quad.dart';
 import '../models/document_draft.dart';
+import '../models/scan_capture.dart';
 import '../models/scan_document.dart';
 import '../models/scan_preset.dart';
 import '../services/document_import.dart';
@@ -501,15 +502,21 @@ class _EditorScreenState extends State<EditorScreen> {
       _busyLabel = 'Reading PDF…';
     });
     try {
-      final List<String> pages = await DocumentImport.rasterizePdf(
-        pdf,
-        dir,
-        onPage: (int page) {
-          if (mounted) {
-            setState(() => _busyLabel = 'Importing page $page…');
-          }
-        },
-      );
+      // The merge only needs the normalised page; the preview thumbnail that
+      // the scan flow wants would be written and never read here.
+      final List<String> pages = <String>[
+        for (final ScanCapture page in await DocumentImport.importPdf(
+          pdf,
+          dir,
+          withThumbnail: false,
+          onPage: (int done) {
+            if (mounted) {
+              setState(() => _busyLabel = 'Importing page $done…');
+            }
+          },
+        ))
+          page.rawPath,
+      ];
       if (pages.isEmpty) {
         if (mounted) {
           _toast('That PDF has no pages.');

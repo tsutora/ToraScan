@@ -9,6 +9,7 @@ import '../services/enhance_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 import '../theme/tora_widgets.dart';
+import '../widgets/quality_sheet.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/page_image.dart';
 import '../widgets/page_order_sheet.dart';
@@ -106,10 +107,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     super.initState();
     _captures = List<String>.from(widget.captures);
     _quads = List<CropQuad>.from(widget.quads);
-    _presets = List<ScanPreset>.filled(
-      _captures.length,
-      widget.initialPreset,
-    );
+    _presets = List<ScanPreset>.filled(_captures.length, widget.initialPreset);
     _pages = List<String>.filled(_captures.length, '');
     WidgetsBinding.instance.addPostFrameCallback((_) => _render());
   }
@@ -240,11 +238,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
     if (_rendering) {
       return;
     }
-    final SaveQuality? chosen = await showModalBottomSheet<SaveQuality>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: _p.surface,
-      builder: (BuildContext context) => _QualitySheet(selected: _quality),
+    final SaveQuality? chosen = await QualitySheet.show(
+      context,
+      selected: _quality,
     );
     if (chosen == null || chosen == _quality || !mounted) {
       return;
@@ -503,11 +499,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
               _quality.description,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: toraType(
-                10,
-                FontWeight.w500,
-                color: _p.inkFaint,
-              ),
+              style: toraType(10, FontWeight.w500, color: _p.inkFaint),
             ),
           ),
           TextButton.icon(
@@ -593,122 +585,5 @@ class _PreviewScreenState extends State<PreviewScreen> {
       }
     }
     return true;
-  }
-}
-
-/// The compression chooser: four steps, each with what it is good for.
-///
-/// The wording avoids pegging a step to a megabyte count, because the same
-/// page can be text on white (tiny) or a photo (large); the description says
-/// the trade-off instead of promising a number the file may not hit.
-class _QualitySheet extends StatelessWidget {
-  const _QualitySheet({required this.selected});
-
-  final SaveQuality selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final ToraPalette p = ToraPalette.of(context);
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            ToraLabel('Save quality', color: p.ink),
-            const SizedBox(height: 6),
-            Text(
-              'Pages are downscaled with an area average, then encoded. '
-              'The untouched capture stays in the library either way.',
-              style: toraType(11, FontWeight.w500, color: p.inkSoft, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            const ToraRule(),
-            for (final SaveQuality quality in SaveQuality.values)
-              _QualityRow(
-                quality: quality,
-                selected: quality == selected,
-                onTap: () => Navigator.pop(context, quality),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QualityRow extends StatelessWidget {
-  const _QualityRow({
-    required this.quality,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final SaveQuality quality;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ToraPalette p = ToraPalette.of(context);
-
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: p.line)),
-        ),
-        child: Row(
-          children: <Widget>[
-            Container(
-              width: 26,
-              height: 26,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: ToraShape.tag,
-                border: Border.all(
-                  color: selected ? p.accent : p.lineStrong,
-                  width: ToraShape.stroke,
-                ),
-              ),
-              child: selected
-                  ? Icon(Icons.check, size: 15, color: p.accent)
-                  : null,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    quality.label,
-                    style: toraType(13, FontWeight.w700, color: p.ink),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    quality.description,
-                    style: toraType(10, FontWeight.w500, color: p.inkSoft),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              '${quality.maxEdge} px',
-              style: toraType(
-                10,
-                FontWeight.w600,
-                tracking: 0.8,
-                color: p.inkFaint,
-                tabular: true,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

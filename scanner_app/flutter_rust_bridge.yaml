@@ -1,0 +1,5 @@
+# Codegen for the Rust core. Run from this directory:
+#   flutter_rust_bridge_codegen generate
+rust_input: crate::api
+rust_root: rust/scanner_core/
+dart_output: lib/src/rust

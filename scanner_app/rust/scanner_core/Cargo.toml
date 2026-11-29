@@ -1,0 +1,17 @@
+[package]
+name = "scanner_core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "ToraScan's logic, ported from Dart. Held to the Dart original by rust/app-cases."
+
+# rlib for `cargo test` and the host bench, cdylib for the Android JNI library
+# the Flutter bridge will load (ADR-006).
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# `preserve_order` is required, not cosmetic: `.library/index.json` is written
+# from these maps and the original's key order has to survive (ADR-011).
+serde_json = { version = "1", features = ["preserve_order"] }
+flutter_rust_bridge = "=2.13.0"
