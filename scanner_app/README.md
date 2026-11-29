@@ -18,7 +18,7 @@ tool/build_apk.sh --obfuscate --split-debug-info=build/symbols
 
 `tool/build_apk.sh` wraps `flutter build apk --release --split-per-abi`, then
 deletes the `app-<abi>-release.apk` copies Flutter writes for itself. What is
-left is `ToraScan-<version>-<abi>.apk`, with the version read from
+left is `ToraScan-1.1.0-<abi>.apk` — the number is the `version` in
 `pubspec.yaml` — see the `versionedApks` task in `android/app/build.gradle.kts`
 for how the names are made.
 

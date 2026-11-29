@@ -69,14 +69,15 @@ Outputs land in `build/app/outputs/flutter-apk/`:
 
 | APK | Size | Target |
 | --- | --- | --- |
-| `ToraScan-<version>-arm64-v8a.apk` | ~9.6 MB | most phones from 2016 onward |
-| `ToraScan-<version>-armeabi-v7a.apk` | ~9.3 MB | older 32-bit devices |
-| `ToraScan-<version>-x86_64.apk` | ~9.8 MB | emulators |
+| `ToraScan-1.1.0-arm64-v8a.apk` | ~9.6 MB | most phones from 2016 onward |
+| `ToraScan-1.1.0-armeabi-v7a.apk` | ~9.3 MB | older 32-bit devices |
+| `ToraScan-1.1.0-x86_64.apk` | ~9.8 MB | emulators |
 
-`<version>` is the one in `pubspec.yaml`, so a file on its way to a phone says
-what it is and which build it came from. `tool/build_apk.sh` runs the build and
-then removes Flutter's own `app-<abi>-release.apk` copies, which the tool needs
-mid-build but nobody should end up sharing.
+The number in the name is the `version` in `pubspec.yaml` at build time, so a
+file on its way to a phone says what it is and which build it came from.
+`tool/build_apk.sh` runs the build and then removes Flutter's own
+`app-<abi>-release.apk` copies, which the tool needs mid-build but nobody should
+end up sharing.
 
 `jniLibs/` and `rust/target/` are build output and are not committed. Release builds are currently signed with the debug keystore: they install over earlier builds of the same app, but are not ready for Play Store upload.
 
