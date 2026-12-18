@@ -536,6 +536,11 @@ class ImagePipeline {
   ///  * the correction is gated by how bright the local paper is, because in a
   ///    deep shadow the estimate cannot be told apart from noise. Whatever is
   ///    left over is handled by the global white balance in [toneMap].
+  /// Saturation, in the same 0-100 scale as the pixel loop, from which a
+  /// colour is pigment rather than sensor noise. Grey paper measures 2-6; a
+  /// printed logo measures 30 and up, so 22 separates them with room to spare.
+  static const int pigmentFloor = 22;
+
   static img.Image flattenIllumination(
     img.Image src, {
     int scale = 16,
@@ -955,22 +960,6 @@ class ImagePipeline {
       // white, so the limit is raised; colour is held back separately below.
       final double factor = (target / backgroundLuma).clamp(0.55, 4.0);
       lift[i] = (factor * 256).round();
-      // Chroma is lifted *less* than luminance, and only when lifting: in a
-      // shadow the exposure can be raised 4x, and sensor colour noise would be
-      // raised with it. Keeping the hue and losing a little saturation in
-      // shadow is what a real capture pipeline does, and it is invisible next
-      // to coloured blotches on what should be grey paper. The extra 0.6 power
-      // plus a hard 1.9 cap means the deepest shadow still gains brightness
-      // without gaining enough colour gain to make noise visible.
-      //
-      // [keepChroma] is for a page whose colour is the subject: then the
-      // pigment in a shadow has to brighten with the paper, or lifting the
-      // shadow leaves every colour in it darker and duller than the same
-      // colour in the lit part of the page.
-      final double chromaFactor = factor <= 1 || keepChroma
-          ? factor
-          : math.min(math.pow(factor, 0.6).toDouble(), 1.9);
-      chromaLift[i] = (chromaFactor * 256).round();
 
       final int red = (background[i] + castR[i]).clamp(24, 255);
       final int green = (background[i] + castG[i]).clamp(24, 255);
@@ -981,6 +970,30 @@ class ImagePipeline {
       final int hi = math.max(red, math.max(green, blue));
       final int lo = math.min(red, math.min(green, blue));
       final int saturation = hi <= 1 ? 0 : (hi - lo) * 100 ~/ hi;
+
+      // Chroma is lifted *less* than luminance, and only when lifting: in a
+      // shadow the exposure can be raised 4x, and sensor colour noise would be
+      // raised with it. Keeping the hue and losing a little saturation in
+      // shadow is what a real capture pipeline does, and it is invisible next
+      // to coloured blotches on what should be grey paper. The extra 0.6 power
+      // plus a hard 1.9 cap means the deepest shadow still gains brightness
+      // without gaining enough colour gain to make noise visible.
+      //
+      // A pixel that is actually coloured is not noise, though: a printed logo
+      // in a shadow is pigment, and holding its chroma back is what turned
+      // colour into mud on a logo that was never grey. Past [pigmentFloor] the
+      // chroma is lifted exactly as far as the paper around it.
+      //
+      // [keepChroma] is for a page whose colour is the subject: then the
+      // pigment in a shadow has to brighten with the paper, or lifting the
+      // shadow leaves every colour in it darker and duller than the same
+      // colour in the lit part of the page.
+      final bool pigmented = saturation >= pigmentFloor;
+      final double chromaFactor = factor <= 1 || keepChroma || pigmented
+          ? factor
+          : math.min(math.pow(factor, 0.6).toDouble(), 1.9);
+      chromaLift[i] = (chromaFactor * 256).round();
+
       double confidence = ((60 - saturation) / 22).clamp(0.0, 1.0);
       confidence *= _pigmentConfidence(red, green, blue);
       // A dark background cannot be measured reliably enough to correct its

@@ -33,6 +33,10 @@ class DocumentActions {
 
   static Future<void> shareJpg(ScanDocument doc) => ShareService.shareJpg(doc);
 
+  /// Shares the picked scans together, as their PDFs.
+  static Future<void> shareMany(List<ScanDocument> docs) =>
+      ShareService.shareMany(docs);
+
   /// Opens the properties sheet for [doc].
   ///
   /// The folder name is passed in rather than looked up here: the caller knows

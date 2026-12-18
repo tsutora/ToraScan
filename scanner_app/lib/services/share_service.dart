@@ -36,6 +36,43 @@ class ShareService {
     await SharePlus.instance.share(ShareParams(files: files, text: doc.title));
   }
 
+  /// Hands several scans to the share sheet in one go.
+  ///
+  /// PDFs go as they sit in the library: the same file the user already shares
+  /// one at a time, so nothing is re-encoded to send five of them at once.
+  static Future<void> shareMany(
+    List<ScanDocument> docs, {
+    bool asPdf = true,
+  }) async {
+    if (docs.isEmpty) {
+      return;
+    }
+    final List<XFile> files = asPdf
+        ? await pdfFiles(docs)
+        : <XFile>[for (final ScanDocument doc in docs) ...await jpgFiles(doc)];
+    if (files.isEmpty) {
+      return;
+    }
+    await SharePlus.instance.share(
+      ShareParams(
+        files: files,
+        text: docs.length == 1 ? docs.first.title : '${docs.length} scans',
+      ),
+    );
+  }
+
+  /// The PDFs of [docs] that are actually on disk, in the order given.
+  static Future<List<XFile>> pdfFiles(List<ScanDocument> docs) async {
+    final List<XFile> files = <XFile>[];
+    for (final ScanDocument doc in docs) {
+      final File file = File(doc.pdfPath);
+      if (await file.exists()) {
+        files.add(XFile(doc.pdfPath, mimeType: 'application/pdf'));
+      }
+    }
+    return files;
+  }
+
   static Future<List<XFile>> jpgFiles(ScanDocument doc) async {
     final Directory cache = await getTemporaryDirectory();
     final String root = '${cache.path}${Platform.pathSeparator}share';

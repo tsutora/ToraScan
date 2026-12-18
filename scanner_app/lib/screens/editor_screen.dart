@@ -435,7 +435,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
 
     final int before = _page;
-    final List<int>? order = await PageOrderSheet.show(
+    final PageOrderResult? result = await PageOrderSheet.show(
       context,
       thumbnails: <ImageProvider>[
         for (int i = 0; i < draft.length; i++)
@@ -443,16 +443,47 @@ class _EditorScreenState extends State<EditorScreen> {
       ],
       palette: _p,
     );
-    if (order == null || !mounted) {
+    if (result == null || !mounted) {
       return;
     }
-    if (!_moved(order)) {
+
+    final bool deleted = result.removed.isNotEmpty;
+    if (!deleted && !_moved(result.order)) {
+      return;
+    }
+
+    if (deleted) {
+      await _run('Removing pages…', () async {
+        // Highest index first, so the surviving indices stay valid while the
+        // list shrinks under them. [result.order] already describes the list
+        // that is left.
+        final List<int> gone = result.removed.toList()
+          ..sort((int a, int b) => b.compareTo(a));
+        for (final int index in gone) {
+          if (index < 0 || index >= draft.pages.length) {
+            continue;
+          }
+          final DraftPage page = draft.pages[index];
+          await _deleteQuietly(page.pagePath);
+          await _deleteQuietly(page.originalPath);
+          draft.pages.removeAt(index);
+        }
+        draft.applyOrder(result.order);
+        await _save();
+      });
+      _page = _page.clamp(0, _doc.pageCount - 1);
+      if (mounted) {
+        setState(() {});
+        if (_controller.hasClients) {
+          _controller.jumpToPage(_page);
+        }
+      }
       return;
     }
 
     setState(() {
-      draft.applyOrder(order);
-      _page = order.indexOf(before);
+      draft.applyOrder(result.order);
+      _page = result.order.indexOf(before);
     });
     if (_controller.hasClients) {
       _controller.jumpToPage(_page);

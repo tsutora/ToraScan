@@ -40,7 +40,9 @@ class _ScannerScreenState extends State<ScannerScreen>
   bool _starting = true;
   bool _capturing = false;
   bool _importing = false;
-  bool _torch = false;
+
+  /// Off, a flash that fires on the shot, or the LED held on for framing.
+  FlashMode _flash = FlashMode.off;
   int _shot = 0;
 
   /// True once the pages were returned to the caller; until then the session
@@ -116,7 +118,7 @@ class _ScannerScreenState extends State<ScannerScreen>
         return;
       }
       _camera = controller;
-      _torch = false;
+      _flash = FlashMode.off;
     } on CameraException catch (error) {
       _error = switch (error.code) {
         'CameraAccessDenied' ||
@@ -274,18 +276,46 @@ class _ScannerScreenState extends State<ScannerScreen>
     }
   }
 
-  Future<void> _toggleTorch() async {
+  /// Off -> flash on the shot -> auto -> torch -> off.
+  ///
+  /// The torch is the odd one out: it lights the frame while you line the page
+  /// up, which is what a dim room needs. A plain flash only fires at the
+  /// moment of capture, which is what a glossy page needs.
+  static const List<FlashMode> _flashOrder = <FlashMode>[
+    FlashMode.off,
+    FlashMode.always,
+    FlashMode.auto,
+    FlashMode.torch,
+  ];
+
+  IconData get _flashIcon => switch (_flash) {
+    FlashMode.off => Icons.flash_off,
+    FlashMode.auto => Icons.flash_auto,
+    FlashMode.always => Icons.flash_on,
+    FlashMode.torch => Icons.highlight,
+  };
+
+  String get _flashLabel => switch (_flash) {
+    FlashMode.off => 'Flash off',
+    FlashMode.auto => 'Flash auto',
+    FlashMode.always => 'Flash on',
+    FlashMode.torch => 'Torch on',
+  };
+
+  Future<void> _cycleFlash() async {
     final CameraController? camera = _camera;
     if (camera == null) {
       return;
     }
+    final int next = (_flashOrder.indexOf(_flash) + 1) % _flashOrder.length;
+    final FlashMode mode = _flashOrder[next];
     try {
-      await camera.setFlashMode(_torch ? FlashMode.off : FlashMode.torch);
+      await camera.setFlashMode(mode);
       if (mounted) {
-        setState(() => _torch = !_torch);
+        setState(() => _flash = mode);
       }
     } on CameraException {
-      // Some cameras have no torch; the shot still works without it.
+      // Some cameras have no torch or no flash; the shot still works without.
     }
   }
 
@@ -523,13 +553,10 @@ class _ScannerScreenState extends State<ScannerScreen>
                   color: Colors.white,
                 ),
                 IconButton(
-                  onPressed: _toggleTorch,
-                  tooltip: 'Light',
-                  icon: Icon(
-                    _torch ? Icons.flash_on : Icons.flash_off,
-                    size: 21,
-                  ),
-                  color: _torch ? _p.accent : Colors.white,
+                  onPressed: _cycleFlash,
+                  tooltip: _flashLabel,
+                  icon: Icon(_flashIcon, size: 21),
+                  color: _flash == FlashMode.off ? Colors.white : _p.accent,
                 ),
               ],
             ),

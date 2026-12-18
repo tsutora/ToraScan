@@ -8,6 +8,7 @@ import '../models/crop_quad.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 import '../theme/tora_widgets.dart';
+import '../widgets/confirm_dialog.dart';
 import 'crop_geometry.dart';
 
 /// Eight-point crop editor.
@@ -161,6 +162,22 @@ class _CropScreenState extends State<CropScreen> {
     });
   }
 
+  /// Leaving throws away the edges that were dragged, so it asks first.
+  Future<void> _confirmLeave() async {
+    final bool discard = await confirmDiscard(
+      context,
+      title: 'Leave the crop?',
+      message:
+          'The edges you set here are not applied until you confirm them. '
+          'Leaving now keeps the page as it was.',
+      discardLabel: 'Leave',
+      keepLabel: 'Keep adjusting',
+    );
+    if (discard && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool ready = _sizes.length == widget.pages.length;
@@ -168,19 +185,29 @@ class _CropScreenState extends State<CropScreen> {
     return Theme(
       data: AppTheme.dark(_p),
       child: Builder(
-        builder: (BuildContext context) => Scaffold(
-          backgroundColor: _p.bg,
-          body: SafeArea(
-            child: Column(
-              children: <Widget>[
-                _header(context),
-                Expanded(
-                  child: ready
-                      ? _canvas()
-                      : const Center(child: CircularProgressIndicator()),
-                ),
-                _footer(context, ready),
-              ],
+        builder: (BuildContext context) => PopScope(
+          // The hardware back button throws the crop away just as the X does,
+          // so it asks the same question.
+          canPop: false,
+          onPopInvokedWithResult: (bool didPop, Object? result) {
+            if (!didPop) {
+              _confirmLeave();
+            }
+          },
+          child: Scaffold(
+            backgroundColor: _p.bg,
+            body: SafeArea(
+              child: Column(
+                children: <Widget>[
+                  _header(context),
+                  Expanded(
+                    child: ready
+                        ? _canvas()
+                        : const Center(child: CircularProgressIndicator()),
+                  ),
+                  _footer(context, ready),
+                ],
+              ),
             ),
           ),
         ),
@@ -194,7 +221,7 @@ class _CropScreenState extends State<CropScreen> {
       child: Row(
         children: <Widget>[
           IconButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _confirmLeave,
             icon: const Icon(Icons.close, size: 20),
             color: _p.ink,
             tooltip: 'Cancel',

@@ -12,6 +12,8 @@ import 'package:scanner_app/models/scan_preset.dart';
 import 'package:scanner_app/screens/folder_screen.dart';
 import 'package:scanner_app/screens/home_screen.dart';
 import 'package:scanner_app/services/pdf_builder.dart';
+import 'package:scanner_app/services/share_service.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:scanner_app/services/scan_store.dart';
 import 'package:scanner_app/services/storage_service.dart';
 import 'package:scanner_app/theme/app_theme.dart';
@@ -156,6 +158,8 @@ void main() {
     expect(find.text('2 PICKED'), findsOneWidget);
     expect(find.text('READY TO MERGE'), findsOneWidget);
     expect(find.text('MERGE'), findsOneWidget);
+    // Sharing the picked scans is offered right next to merging them.
+    expect(find.text('SHARE'), findsOneWidget);
 
     // Leaving selection mode puts the masthead back.
     await tester.tap(find.byIcon(Icons.close));
@@ -275,5 +279,32 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  test('bulk share lists the PDFs that are actually on disk', () async {
+    final Directory dir = _mockLibrary();
+    final ScanStore store = ScanStore();
+    final List<ScanDocument> docs = await _twoScans(dir, store);
+    // A scan whose PDF went missing must not become an empty share entry.
+    final ScanDocument ghost = ScanDocument(
+      id: 'doc-ghost',
+      title: 'Gone',
+      pagePaths: <String>[docs.first.pagePaths.first],
+      originalPaths: <String>[docs.first.originalPaths.first],
+      pagePresets: <ScanPreset>[ScanPreset.auto],
+      pdfPath: '${dir.path}${Platform.pathSeparator}missing.pdf',
+      createdAt: DateTime(2026, 11, 3),
+    );
+
+    final List<XFile> files = await ShareService.pdfFiles(<ScanDocument>[
+      docs[1],
+      ghost,
+      docs[0],
+    ]);
+
+    expect(files.length, 2);
+    expect(files[0].path, docs[1].pdfPath);
+    expect(files[1].path, docs[0].pdfPath);
+    expect(files.every((XFile f) => f.mimeType == 'application/pdf'), isTrue);
   });
 }

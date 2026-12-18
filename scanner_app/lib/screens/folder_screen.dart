@@ -97,6 +97,21 @@ class _FolderScreenState extends State<FolderScreen> {
     setState(_selected.clear);
   }
 
+  /// Sends the picked scans to the share sheet as their PDFs.
+  Future<void> _shareSelected() async {
+    final List<ScanDocument> docs = _pickedDocs;
+    if (docs.isEmpty) {
+      return;
+    }
+    try {
+      await DocumentActions.shareMany(docs);
+    } catch (error) {
+      if (mounted) {
+        _toast('Could not share those scans: $error');
+      }
+    }
+  }
+
   /// Joins the picked scans in this folder into one new scan.
   ///
   /// The pages are copied, so merging costs no quality, and the sources stay in
@@ -322,6 +337,18 @@ class _FolderScreenState extends State<FolderScreen> {
           ),
           actions: <Widget>[
             if (_selecting) ...<Widget>[
+              TextButton(
+                onPressed: _shareSelected,
+                child: Text(
+                  'SHARE',
+                  style: toraType(
+                    11,
+                    FontWeight.w700,
+                    tracking: 1.2,
+                    color: ToraPalette.of(context).accentText,
+                  ),
+                ),
+              ),
               TextButton(
                 onPressed: _selected.length < 2 ? null : _mergeSelected,
                 child: Text(

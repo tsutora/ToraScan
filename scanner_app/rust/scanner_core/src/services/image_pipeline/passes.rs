@@ -8,6 +8,11 @@ use super::primitives::{
     pigment_confidence, weighted_blur,
 };
 use super::{RgbImage, MAX_DIMENSION};
+
+/// Saturation, in the same 0-100 scale as the pixel loop, from which a colour
+/// is pigment rather than sensor noise. Grey paper measures 2-6; a printed
+/// logo measures 30 and up, so 22 separates them with room to spare.
+const PIGMENT_FLOOR: i32 = 22;
 use crate::models::crop_quad::CropQuad;
 
 /// Options of [`flatten_illumination`]; the defaults are the original's.
@@ -399,15 +404,6 @@ pub fn flatten_illumination(src: &RgbImage, opts: FlattenOptions) -> RgbImage {
         let background_luma = background[i].clamp(1, 255);
         let factor = (target as f64 / background_luma as f64).clamp(0.55, 4.0);
         lift[i] = (factor * 256.0).round() as i32;
-        // Chroma is lifted *less* than luminance, and only when lifting: in a
-        // shadow the exposure can be raised 4x, and sensor colour noise would
-        // be raised with it.
-        let chroma_factor = if factor <= 1.0 || opts.keep_chroma {
-            factor
-        } else {
-            factor.powf(0.6).min(1.9)
-        };
-        chroma_lift[i] = (chroma_factor * 256.0).round() as i32;
 
         let red = (background[i] + cast_r[i]).clamp(24, 255);
         let green = (background[i] + cast_g[i]).clamp(24, 255);
@@ -418,6 +414,20 @@ pub fn flatten_illumination(src: &RgbImage, opts: FlattenOptions) -> RgbImage {
         let hi = red.max(green).max(blue);
         let lo = red.min(green).min(blue);
         let saturation = if hi <= 1 { 0 } else { (hi - lo) * 100 / hi };
+
+        // Chroma is lifted *less* than luminance, and only when lifting: in a
+        // shadow the exposure can be raised 4x, and sensor colour noise would
+        // be raised with it. A pixel that is actually coloured is not noise,
+        // though: past PIGMENT_FLOOR the chroma is lifted as far as the paper
+        // around it, or a printed logo in a shadow comes out mud.
+        let pigmented = saturation >= PIGMENT_FLOOR;
+        let chroma_factor = if factor <= 1.0 || opts.keep_chroma || pigmented {
+            factor
+        } else {
+            factor.powf(0.6).min(1.9)
+        };
+        chroma_lift[i] = (chroma_factor * 256.0).round() as i32;
+
         let mut confidence = ((60 - saturation) as f64 / 22.0).clamp(0.0, 1.0);
         confidence *= pigment_confidence(red, green, blue);
         // A dark background cannot be measured reliably enough to correct its

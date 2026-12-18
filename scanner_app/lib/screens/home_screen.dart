@@ -132,6 +132,21 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(_selected.clear);
   }
 
+  /// Sends the picked scans to the share sheet as their PDFs.
+  Future<void> _shareSelected() async {
+    final List<ScanDocument> docs = _pickedDocs;
+    if (docs.isEmpty) {
+      return;
+    }
+    try {
+      await DocumentActions.shareMany(docs);
+    } catch (error) {
+      if (mounted) {
+        _toast('Could not share those scans: $error');
+      }
+    }
+  }
+
   /// Joins the picked scans into one new document.
   ///
   /// The pages are copied, not re-encoded, so the merge cannot cost quality.
@@ -567,6 +582,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   maxLines: 1,
                 ),
               ],
+            ),
+          ),
+          TextButton(
+            onPressed: _shareSelected,
+            child: Text(
+              'SHARE',
+              style: toraType(
+                11,
+                FontWeight.w700,
+                tracking: 1.2,
+                color: p.accentText,
+              ),
             ),
           ),
           TextButton(

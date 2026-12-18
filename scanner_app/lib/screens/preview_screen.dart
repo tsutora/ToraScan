@@ -292,20 +292,24 @@ class _PreviewScreenState extends State<PreviewScreen> {
     }
 
     final int before = _page;
-    final List<int>? order = await PageOrderSheet.show(
+    final PageOrderResult? result = await PageOrderSheet.show(
       context,
       thumbnails: <ImageProvider>[
         for (final String path in _pages) pageImage(path, cacheWidth: 102),
       ],
       palette: _p,
+      // Nothing is on disk yet in a capture session, so no page can be deleted
+      // from here; the capture is discarded as a whole.
+      allowDelete: false,
     );
 
-    if (order == null || !mounted) {
+    if (result == null || !mounted) {
       return;
     }
-    if (!_moved(order)) {
+    if (!_moved(result.order)) {
       return;
     }
+    final List<int> order = result.order;
 
     setState(() {
       _captures = <String>[for (final int i in order) _captures[i]];
